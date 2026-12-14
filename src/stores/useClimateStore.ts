@@ -3,7 +3,7 @@ import { ClimateGridResult, ClimateSamplePoint, ColorStop, RegionCandidate, Laye
 import { fetchClimateGridData, fetchGeeTileUrl } from '../api/climateApi';
 import { useMapStore } from './useMapStore';
 
-const VARIABLE_NAMES: Record<string, string> = {
+export const VARIABLE_NAMES: Record<string, string> = {
   temperature_2m_mean: 'Mean Temperature',
   temperature_2m_max: 'Maximum Temperature',
   temperature_2m_min: 'Minimum Temperature',

@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useStudioStore } from '../../stores/useStudioStore';
-import { useClimateStore } from '../../stores/useClimateStore';
+import { VARIABLE_NAMES } from '../../stores/useClimateStore';
 import { formatClimateTooltipValue } from '../../utils/colormaps';
 import { exportFigure, downloadBase64Image } from '../../api/figureApi';
 import { figureDownloadName } from '../../utils/figureDownload';
@@ -47,7 +47,6 @@ export const SaveMapModal: React.FC = () => {
     fetchSaveMapPreview,
   } = useStudioStore();
 
-  const gridResult = useClimateStore((state) => state.gridResult);
   const [dpi, setDpi] = useState<number>(300);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [downloadSuccessName, setDownloadSuccessName] = useState<string | null>(null);
@@ -157,13 +156,15 @@ export const SaveMapModal: React.FC = () => {
                 <div>
                   <span className="font-bold text-[#17211D]">Active Layer: </span>
                   <span className="text-[#176B63] font-semibold">
-                    {gridResult.variable_name || saveMapRequest.variable}
+                    {VARIABLE_NAMES[saveMapRequest.variable] || saveMapRequest.variable}
                   </span>
                 </div>
                 <div>
                   <span className="font-bold text-[#17211D]">Period: </span>
                   <span className="text-[#65716B]">
-                    {saveMapRequest.start_year}–{saveMapRequest.end_year}
+                    {saveMapRequest.start_date && saveMapRequest.end_date
+                      ? `${saveMapRequest.start_date} — ${saveMapRequest.end_date}`
+                      : `${saveMapRequest.start_year}–${saveMapRequest.end_year}`}
                   </span>
                 </div>
               </div>
@@ -440,7 +441,7 @@ export const SaveMapModal: React.FC = () => {
               className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-white hover:bg-[#DDE3DA]/40 text-[#17211D] font-bold border border-[#DDE3DA] transition-all cursor-pointer shadow-xs disabled:opacity-50"
             >
               <FileCode className="w-3.5 h-3.5 text-[#176B63]" />
-              <span>Download SVG (Vector)</span>
+              <span>Download SVG</span>
             </button>
 
             <button

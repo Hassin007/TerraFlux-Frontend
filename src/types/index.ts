@@ -269,6 +269,7 @@ export interface FigureRequest {
   climate_grid?: any[];
   aggregation_mode?: 'mean' | 'max' | 'min';
   map_color_scale?: MapColorScale;
+  map_layer?: Exclude<LayerMode, 'none'>;
   rainfall_scale_mode?: RainfallScaleMode;
 }
 

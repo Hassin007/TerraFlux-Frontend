@@ -14,6 +14,7 @@ import { useClimateStore, computeRainfallBounds } from './useClimateStore';
 import { previewFigure, fetchFigureCatalog } from '../api/figureApi';
 import { createFigurePreview } from '../utils/figurePreview';
 import { getDisplayedColormap, getMapColorScale } from '../utils/colormaps';
+import { captureSaveMapLayer } from '../utils/saveMapLayer';
 
 interface StudioState {
   isStudioOpen: boolean;
@@ -190,18 +191,19 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       return;
     }
 
-    const locName = (overrides?.region_name as string) || (region ? (region.short_name || (region.display_name || '').split(',')[0].trim()) : '');
+    const mapRegionName = region?.short_name || region?.display_name || '';
+    const locName = overrides?.region_name || mapRegionName;
     const cc = (overrides?.country_code as string) || (region ? (region.country_code_3 || region.country_code_2 || 'WLD') : 'WLD');
-    const admLevel = overrides?.admin_level !== undefined ? (overrides.admin_level as number) : (region ? (region.admin_level_hint ?? 0) : 0);
+    const admLevel = overrides?.admin_level ?? mapState.adminLevel ?? region?.admin_level_hint ?? 1;
     const curVar = overrides?.variable || climateState.selectedVariable || 'temperature_2m_mean';
 
-    let sYear = climateState.startDate ? parseInt(climateState.startDate.split('-')[0]) : 2020;
-    let eYear = climateState.endDate ? parseInt(climateState.endDate.split('-')[0]) : 2026;
-    if (isNaN(sYear)) sYear = 2020;
-    if (isNaN(eYear)) eYear = 2026;
-
+    const { gridResult } = climateState;
     const usesMapSelection = curVar === climateState.selectedVariable &&
-      (!overrides?.region_name || overrides.region_name === climateState.gridResult.region_name) &&
+      locName === mapRegionName && mapRegionName === gridResult.region_name &&
+      (!overrides?.country_code || overrides.country_code === (region?.country_code_3 || region?.country_code_2 || 'WLD')) &&
+      admLevel === mapState.adminLevel &&
+      (overrides?.osm_id === undefined || overrides.osm_id === region?.osm_id) &&
+      (overrides?.osm_type === undefined || overrides.osm_type === region?.osm_type) &&
       (!overrides?.start_date || overrides.start_date === climateState.startDate) &&
       (!overrides?.end_date || overrides.end_date === climateState.endDate) &&
       (!overrides?.aggregation_mode || overrides.aggregation_mode === climateState.aggregationMode);
@@ -219,9 +221,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       curVar, rainfallBounds, usesMapSelection ? climateState.geeTileColorStops : null,
     );
 
-    const hasLiveGrid = usesMapSelection &&
-      climateState.gridResult.points.length >= 3 &&
-      climateState.gridResult.variable === curVar;
+    const layer = captureSaveMapLayer(climateState, usesMapSelection);
 
     const newMapRequest: FigureRequest = {
       ...get().saveMapRequest,
@@ -235,17 +235,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       latitude: region ? region.lat : (overrides?.latitude ?? 0),
       longitude: region ? region.lon : (overrides?.longitude ?? 0),
       variable: curVar,
-      start_year: sYear,
-      end_year: eYear,
-      start_date: climateState.startDate,
-      end_date: climateState.endDate,
-      grid_size: hasLiveGrid ? (climateState.gridSize || 6) : 5,
+      ...layer,
+      start_year: Number.parseInt(layer.start_date, 10) || 2020,
+      end_year: Number.parseInt(layer.end_date, 10) || 2026,
+      grid_size: layer.climate_grid ? (climateState.gridSize || 6) : 5,
       vis_min: rainfallBounds?.min,
       vis_max: rainfallBounds?.max,
       map_color_scale: getMapColorScale(displayColormap),
-      aggregation_mode: climateState.aggregationMode,
       rainfall_scale_mode: climateState.rainfallScaleMode,
-      climate_grid: hasLiveGrid ? climateState.gridResult.points : undefined,
       ...(overrides || {}),
     };
 
@@ -334,6 +331,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       curReq.end_date || climateState.endDate,
       curReq.climate_grid || climateState.gridResult.points
     );
+    const previousStops = curReq.map_layer === 'gee_tiles' ? curReq.map_color_scale?.stops : undefined;
+    const palette = previousStops?.map(({ color }, index) => ({
+      color,
+      value: index === previousStops.length - 1
+        ? bounds.max
+        : bounds.min + (bounds.max - bounds.min) * index / (previousStops.length - 1),
+    }));
 
     set((state) => ({
       saveMapRequest: {
@@ -341,7 +345,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         rainfall_scale_mode: mode,
         vis_min: bounds.min,
         vis_max: bounds.max,
-        map_color_scale: getMapColorScale(getDisplayedColormap('precipitation_sum', bounds)),
+        map_color_scale: getMapColorScale(getDisplayedColormap('precipitation_sum', bounds, palette)),
       },
     }));
     get().fetchSaveMapPreview();
