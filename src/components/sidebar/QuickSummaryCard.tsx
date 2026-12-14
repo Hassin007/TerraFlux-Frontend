@@ -3,13 +3,15 @@
 import React from 'react';
 import { useMapStore } from '../../stores/useMapStore';
 import { useClimateStore } from '../../stores/useClimateStore';
-import { TrendingUp, Activity, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Activity, AlertCircle } from 'lucide-react';
 
 export const QuickSummaryCard: React.FC = () => {
   const { activeRegion, boundaryStrategy, boundaryNotice, boundaryError } = useMapStore();
   const { gridResult } = useClimateStore();
 
   const { stats } = gridResult;
+  if (!activeRegion || !stats) return null;
+  const unit = gridResult.points[0]?.unit;
 
   return (
     <div className="p-3.5 rounded-xl bg-[#F5F6F2] border border-[#DDE3DA] space-y-3 font-mono-data text-xs select-none">
@@ -40,42 +42,24 @@ export const QuickSummaryCard: React.FC = () => {
         </div>
       )}
 
-      {/* Primary Key Trends */}
-      <div className="grid grid-cols-2 gap-2">
-        <div className="p-2 rounded-lg bg-white border border-[#DDE3DA] shadow-xs">
-          <span className="text-[10px] text-[#65716B] block">Warming Trend</span>
-          <span className="text-sm font-bold text-[#B9822B] flex items-center gap-1 mt-0.5">
-            <TrendingUp className="w-3.5 h-3.5" />
-            +{stats.decadal_trend} °C/dec
-          </span>
-        </div>
-
-        <div className="p-2 rounded-lg bg-white border border-[#DDE3DA] shadow-xs">
-          <span className="text-[10px] text-[#65716B] block">Change from Normal</span>
-          <span className="text-sm font-bold text-[#176B63] mt-0.5 block">
-            +{stats.baseline_diff} °C
-          </span>
-        </div>
-      </div>
-
       {/* Grid Sample Metrics */}
       <div className="space-y-1.5 text-[11px] pt-1">
         <div className="flex justify-between text-[#65716B]">
           <span>Regional Average:</span>
           <span className="text-[#17211D] font-bold">
-            {stats.mean} {gridResult.points[0]?.unit || '°C'}
+            {stats.mean} {unit}
           </span>
         </div>
         <div className="flex justify-between text-[#65716B]">
           <span>Observed Low / High:</span>
           <span className="text-[#17211D]">
-            {stats.min} / {stats.max} {gridResult.points[0]?.unit || '°C'}
+            {stats.min} / {stats.max} {unit}
           </span>
         </div>
         <div className="flex justify-between text-[#65716B]">
           <span>Typical Range (10th–90th %):</span>
           <span className="text-[#17211D]">
-            {stats.p10} – {stats.p90} {gridResult.points[0]?.unit || '°C'}
+            {stats.p10} – {stats.p90} {unit}
           </span>
         </div>
       </div>

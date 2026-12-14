@@ -1,9 +1,11 @@
 // ── TerraFlux Dedicated Publication Save Map Studio Modal ──────────────────
 
-import React, { useState, useMemo } from 'react';
+import React, { useState } from 'react';
 import { useStudioStore } from '../../stores/useStudioStore';
-import { useClimateStore, computeRainfallBounds } from '../../stores/useClimateStore';
+import { useClimateStore } from '../../stores/useClimateStore';
+import { formatClimateTooltipValue } from '../../utils/colormaps';
 import { exportFigure, downloadBase64Image } from '../../api/figureApi';
+import { figureDownloadName } from '../../utils/figureDownload';
 import { PRESET_OPTIONS } from './PresetSelectorGrid';
 import { RainfallScaleMode } from '../../types';
 import {
@@ -45,28 +47,22 @@ export const SaveMapModal: React.FC = () => {
     fetchSaveMapPreview,
   } = useStudioStore();
 
-  const { gridResult, startDate, endDate } = useClimateStore();
+  const gridResult = useClimateStore((state) => state.gridResult);
   const [dpi, setDpi] = useState<number>(300);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [downloadSuccessName, setDownloadSuccessName] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const [customMin, setCustomMin] = useState<number>(saveMapRequest.vis_min ?? 0);
-  const [customMax, setCustomMax] = useState<number>(saveMapRequest.vis_max ?? 800);
+  const customMin = saveMapRequest.vis_min ?? 0;
+  const customMax = saveMapRequest.vis_max ?? 800;
 
   const isPrecipitation = saveMapRequest.variable === 'precipitation_sum';
   const rainfallMode: RainfallScaleMode = saveMapRequest.rainfall_scale_mode || 'standard';
 
-  const computedRainfallBounds = useMemo(() => {
-    return computeRainfallBounds(
-      rainfallMode,
-      customMin,
-      customMax,
-      saveMapRequest.start_date || startDate,
-      saveMapRequest.end_date || endDate,
-      saveMapRequest.climate_grid || gridResult.points
-    );
-  }, [rainfallMode, customMin, customMax, saveMapRequest, startDate, endDate, gridResult.points]);
+  const scaleStops = saveMapRequest.map_color_scale?.stops;
+  const rangeMin = scaleStops?.[0]?.value ?? customMin;
+  const rangeMax = scaleStops?.at(-1)?.value ?? customMax;
+  const figureRange = `${formatClimateTooltipValue(rangeMin)}–${formatClimateTooltipValue(rangeMax)} mm`;
 
   if (!isSaveMapOpen) return null;
 
@@ -79,16 +75,16 @@ export const SaveMapModal: React.FC = () => {
     : null;
 
   const handleDownload = async (fmt: 'png' | 'svg' | 'pdf') => {
-    if (!hasRegion) return;
+    const { saveMapRequest: exportRequest, saveMapPreviewBase64: fallbackImage } = useStudioStore.getState();
+    if (!exportRequest.region_name.trim()) return;
     setIsExporting(true);
     setErrorMessage(null);
 
-    const cleanRegion = (saveMapRequest.region_name || 'Region').replace(/[^a-zA-Z0-9]/g, '_');
-    const fallbackFilename = `TerraFlux_${cleanRegion}_spatial_map.${fmt}`;
+    const fallbackFilename = figureDownloadName(exportRequest, fmt);
 
     try {
       const filename = await exportFigure({
-        ...saveMapRequest,
+        ...exportRequest,
         format: fmt,
         dpi: dpi,
       });
@@ -98,9 +94,9 @@ export const SaveMapModal: React.FC = () => {
       console.warn('[saveMap] Server export error, attempting client fallback:', err);
 
       // Resilient fallback for PNG if preview base64 is already rendered on screen
-      if (fmt === 'png' && saveMapPreviewBase64) {
+      if (fmt === 'png' && fallbackImage) {
         try {
-          downloadBase64Image(saveMapPreviewBase64, fallbackFilename);
+          downloadBase64Image(fallbackImage, fallbackFilename);
           setDownloadSuccessName(fallbackFilename);
           setTimeout(() => setDownloadSuccessName(null), 4000);
           return;
@@ -290,7 +286,7 @@ export const SaveMapModal: React.FC = () => {
                     <div className="p-2 rounded-lg bg-[#F5F6F2] border border-[#DDE3DA] text-[10px] font-mono-data space-y-0.5">
                       <div className="flex items-center justify-between">
                         <span className="text-[#65716B]">Figure Range:</span>
-                        <span className="font-bold text-[#176B63]">{computedRainfallBounds.label}</span>
+                        <span className="font-bold text-[#176B63]">{figureRange}</span>
                       </div>
                     </div>
                   )}
@@ -299,7 +295,7 @@ export const SaveMapModal: React.FC = () => {
                     <div className="p-2 rounded-lg bg-[#F5F6F2] border border-[#DDE3DA] text-[10px] font-mono-data space-y-0.5">
                       <div className="flex items-center justify-between">
                         <span className="text-[#65716B]">Figure Range:</span>
-                        <span className="font-bold text-[#176B63]">{computedRainfallBounds.label}</span>
+                        <span className="font-bold text-[#176B63]">{figureRange}</span>
                       </div>
                     </div>
                   )}
@@ -317,7 +313,6 @@ export const SaveMapModal: React.FC = () => {
                             value={customMin}
                             onChange={(e) => {
                               const val = parseFloat(e.target.value) || 0;
-                              setCustomMin(val);
                               setSaveMapRainfallScale('custom', val, customMax);
                             }}
                             className="w-full bg-white border border-[#DDE3DA] rounded-md px-2 py-1 text-xs text-[#17211D] focus:border-[#176B63] focus:outline-none"
@@ -333,7 +328,6 @@ export const SaveMapModal: React.FC = () => {
                             value={customMax}
                             onChange={(e) => {
                               const val = parseFloat(e.target.value) || 100;
-                              setCustomMax(val);
                               setSaveMapRainfallScale('custom', customMin, val);
                             }}
                             className="w-full bg-white border border-[#DDE3DA] rounded-md px-2 py-1 text-xs text-[#17211D] focus:border-[#176B63] focus:outline-none"

@@ -29,7 +29,7 @@ export const SidebarContainer: React.FC = () => {
     isLoadingBoundary,
     fetchBoundaryAndApply,
   } = useMapStore();
-  const { isLoadingClimate, executeSampling, startDate, endDate, selectedVariable, gridResult } = useClimateStore();
+  const { isLoadingClimate, climateError, executeSampling, startDate, endDate, selectedVariable, gridResult } = useClimateStore();
   const { openStudio, openSaveMapModal } = useStudioStore();
 
   const isMultiDecadal = React.useMemo(() => {
@@ -148,14 +148,25 @@ export const SidebarContainer: React.FC = () => {
           <ClimateLayerControls />
 
           {/* 5. Primary Generate Climate Map Action Button */}
-          <div className="pt-1">
+          <div className={climateError
+            ? 'flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 p-2'
+            : 'pt-1'}
+          >
+            {climateError && (
+              <p role="alert" className="flex-1 text-xs text-rose-800">
+                {climateError}
+              </p>
+            )}
             <button
               onClick={handleGenerateMap}
               disabled={!isRegionActive || isGenerating || isUnsupportedMultiDecadal}
-              className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#176B63] hover:bg-[#135952] disabled:bg-[#DDE3DA] text-white disabled:text-[#89938D] font-bold text-xs transition-all shadow-xs cursor-pointer disabled:cursor-not-allowed tracking-wide"
+              aria-label={climateError ? 'Retry Climate Sampling' : undefined}
+              className={climateError
+                ? 'shrink-0 rounded-md bg-white px-2.5 py-1.5 text-xs font-bold text-rose-800 hover:bg-rose-100 disabled:opacity-60'
+                : 'w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#176B63] hover:bg-[#135952] disabled:bg-[#DDE3DA] text-white disabled:text-[#89938D] font-bold text-xs transition-all shadow-xs cursor-pointer disabled:cursor-not-allowed tracking-wide'}
               id="sidebar-generate-map-btn"
             >
-              {isGenerating ? (
+              {climateError ? 'Retry' : isGenerating ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin text-white" />
                   <span>Sampling & Resolving Map...</span>

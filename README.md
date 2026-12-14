@@ -6,11 +6,11 @@ Interactive Geospatial & Planetary Climate Analysis Platform built with React 19
 
 ## 🚀 Local Development
 
-**Prerequisites:** Node.js 18+
+**Prerequisites:** Node.js 22.22.2 and npm 10.9.7.
 
 1. **Install dependencies:**
    ```bash
-   npm install
+   npm ci
    ```
 
 2. **Configure Environment:**
@@ -38,7 +38,7 @@ Interactive Geospatial & Planetary Climate Analysis Platform built with React 19
    - **Framework Preset:** `Vite`
    - **Build Command:** `npm run build`
    - **Output Directory:** `dist`
-   - **Install Command:** `npm install`
+   - **Install Command:** `npm ci`
 
 3. **Environment Variables:**
    Add the following environment variable in Vercel Project Settings:

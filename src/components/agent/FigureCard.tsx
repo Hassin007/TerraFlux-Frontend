@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { FigureItem } from '../../types';
 import { useAgentStore } from '../../stores/useAgentStore';
-import { API_BASE } from '../../api/client';
+import { useAgentFigure } from '../../hooks/useAgentFigure';
 import { BarChart3, Maximize2, AlertCircle } from 'lucide-react';
 
 interface FigureCardProps {
@@ -16,13 +16,9 @@ export const FigureCard: React.FC<FigureCardProps> = ({ figure }) => {
 
   const title = figure.title || `Chart for ${figure.region_name || 'Region'}`;
   const isRealUrl = figure.url && figure.url !== 'generated-chart-active';
-  const imgUrl = isRealUrl
-    ? figure.url.startsWith('http')
-      ? figure.url
-      : `${API_BASE}${figure.url.startsWith('/') ? '' : '/'}${figure.url}`
-    : '';
+  const image = useAgentFigure(figure.url);
 
-  if (hasError) {
+  if (hasError || image?.error) {
     return (
       <div className="my-3 p-4 rounded-xl bg-[#F5F6F2] border border-[#DDE3DA] flex items-center gap-3 text-xs font-mono-data text-[#65716B]">
         <AlertCircle className="w-5 h-5 text-[#B9822B] shrink-0" />
@@ -54,14 +50,14 @@ export const FigureCard: React.FC<FigureCardProps> = ({ figure }) => {
         onClick={() => setLightboxFigure(figure)}
         className="relative h-48 bg-[#FBFBFA] flex items-center justify-center p-2 cursor-pointer group overflow-hidden border-b border-[#DDE3DA]"
       >
-        {isRealUrl ? (
+        {isRealUrl ? image?.url ? (
           <img
-            src={imgUrl}
+            src={image.url}
             alt={title}
             onError={() => setHasError(true)}
             className="w-full h-full object-contain"
           />
-        ) : (
+        ) : <p className="text-xs text-[#65716B]">Loading figure…</p> : (
           <svg className="w-full h-full" viewBox="0 0 400 180">
             <line x1="20" y1="90" x2="380" y2="90" stroke="#DDE3DA" strokeDasharray="3 3" />
             <path

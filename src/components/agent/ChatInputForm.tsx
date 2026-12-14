@@ -23,7 +23,7 @@ export const ChatInputForm: React.FC = () => {
   const [inputVal, setInputVal] = useState('');
   const [isSlashMenuDismissed, setIsSlashMenuDismissed] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const { uiLockState, activeConversation, startNewConversation } = useAgentStore();
+  const { uiLockState, activeConversation, dailyTokenLimit } = useAgentStore();
   const { submitQuery } = useAgentStream();
 
   const isLocked = uiLockState !== 'idle';
@@ -201,29 +201,11 @@ export const ChatInputForm: React.FC = () => {
         </div>
       )}
 
-      {/* Session Expired Banner */}
-      {uiLockState === 'session_expired' && (
-        <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-center justify-between gap-3 text-amber-900 animate-fade-in">
-          <div className="flex items-center gap-2 text-xs">
-            <Clock className="w-4 h-4 text-amber-600 shrink-0" />
-            <span>Conversation timed out after 30 mins of inactivity.</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => startNewConversation('inactivity_expired')}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#176B63] hover:bg-[#135952] text-white text-xs font-semibold rounded-lg shadow-sm transition-all shrink-0 cursor-pointer"
-          >
-            <PlusCircle className="w-3.5 h-3.5" />
-            Start New Chat
-          </button>
-        </div>
-      )}
-
       {/* Daily Quota Exceeded Banner */}
       {uiLockState === 'daily_quota' && (
         <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl flex items-center gap-2 text-xs text-rose-900 animate-fade-in">
           <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-          <span>Daily allocation of 200,000 tokens reached. Resets at UTC midnight.</span>
+          <span>Daily allocation of {dailyTokenLimit.toLocaleString()} tokens reached. Resets at UTC midnight.</span>
         </div>
       )}
 
@@ -255,9 +237,7 @@ export const ChatInputForm: React.FC = () => {
           onKeyDown={handleKeyDown}
           disabled={isLocked}
           placeholder={
-            uiLockState === 'session_expired'
-              ? 'Session expired. Click "Start New Chat" above to continue...'
-              : uiLockState === 'daily_quota'
+            uiLockState === 'daily_quota'
               ? 'Daily token quota exhausted until UTC midnight.'
               : uiLockState === 'streaming'
               ? 'Analyzing climate records and generating response...'

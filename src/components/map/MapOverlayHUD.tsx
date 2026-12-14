@@ -25,7 +25,7 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({ cursorCoords }) =>
     toggleInvertedMask,
   } = useMapStore();
 
-  const { gridResult, activeLayerMode, isTileLoading } = useClimateStore();
+  const { activeLayerMode, isTileLoading } = useClimateStore();
 
   return (
     <div className="pointer-events-none select-none">
@@ -113,25 +113,29 @@ export const MapOverlayHUD: React.FC<MapOverlayHUDProps> = ({ cursorCoords }) =>
           <span className="text-[#557A5A]">LON:</span>
           <span>{cursorCoords ? cursorCoords.lon.toFixed(3) : activeRegion ? activeRegion.lon.toFixed(3) : '0.000'}°E</span>
         </div>
-        <div className="w-px h-3 bg-[#DDE3DA]" />
-        <div className="text-[11px] font-medium flex items-center gap-1.5">
-          {isTileLoading ? (
-            <span className="text-[#B9822B] flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#B9822B] animate-ping" />
-              GEE TILES...
-            </span>
-          ) : activeLayerMode === 'gee_tiles' ? (
-            <span className="text-[#176B63] flex items-center gap-1 font-bold">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#176B63]" />
-              GEE TILES
-            </span>
-          ) : (
-            <span className="text-[#4D8FA8] flex items-center gap-1 font-bold">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#4D8FA8]" />
-              OPEN-METEO
-            </span>
-          )}
-        </div>
+        {(isTileLoading || activeLayerMode !== 'none') && (
+          <>
+            <div className="w-px h-3 bg-[#DDE3DA]" />
+            <div className="text-[11px] font-medium flex items-center gap-1.5">
+              {isTileLoading ? (
+                <span className="text-[#B9822B] flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#B9822B] animate-ping" />
+                  GEE TILES...
+                </span>
+              ) : activeLayerMode === 'gee_tiles' ? (
+                <span className="text-[#176B63] flex items-center gap-1 font-bold">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#176B63]" />
+                  GEE TILES
+                </span>
+              ) : (
+                <span className="text-[#4D8FA8] flex items-center gap-1 font-bold">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#4D8FA8]" />
+                  GRID SAMPLES
+                </span>
+              )}
+            </div>
+          </>
+        )}
       </div>
 
       {/* Bottom Right: Unobtrusive TerraFlux Brand Badge / Watermark */}

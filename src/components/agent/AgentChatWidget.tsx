@@ -1,15 +1,42 @@
-import React from 'react';
+import React, { useEffect } from 'react';
+import { fetchDailyUsage } from '../../api/chatHistoryApi';
 import { useAgentStore } from '../../stores/useAgentStore';
 import { AgentFab } from './AgentFab';
 import { ChatHeader } from './ChatHeader';
 import { ChatMessageList } from './ChatMessageList';
 import { ChatInputForm } from './ChatInputForm';
-import { CooldownBanner } from './CooldownBanner';
+import { SavedChats } from './SavedChats';
 import { FigureLightbox } from './FigureLightbox';
-import { ConfirmNewChatModal } from './ConfirmNewChatModal';
 
 export const AgentChatWidget: React.FC = () => {
-  const { isPopoverOpen, isExpanded } = useAgentStore();
+  const { isPopoverOpen, isExpanded, dailyTokenResetAt, uiLockState } = useAgentStore();
+
+  useEffect(() => {
+    if (!isPopoverOpen) return;
+    const request = new AbortController();
+    void fetchDailyUsage(request.signal).then((usage) => {
+      if (request.signal.aborted) return;
+      const state = useAgentStore.getState();
+      state.setDailyTokens(usage.tokens_used, usage.token_limit, usage.reset_at);
+      if (state.uiLockState === 'idle' && usage.tokens_used >= usage.token_limit) {
+        state.setUiLockState('daily_quota');
+      }
+    }).catch(() => {
+      // The next reply or conversation request reports a backend error directly.
+    });
+    return () => request.abort();
+  }, [isPopoverOpen]);
+
+  useEffect(() => {
+    if (uiLockState !== 'daily_quota' || !dailyTokenResetAt) return;
+    const delay = Math.max(0, Date.parse(dailyTokenResetAt) - Date.now());
+    const timer = window.setTimeout(() => {
+      const state = useAgentStore.getState();
+      state.setDailyTokens(0, undefined, null);
+      state.setUiLockState('idle');
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [dailyTokenResetAt, uiLockState]);
 
   return (
     <>
@@ -27,8 +54,8 @@ export const AgentChatWidget: React.FC = () => {
           id="copilot-popover-window"
         >
           <ChatHeader />
+          <SavedChats />
           <ChatMessageList />
-          <CooldownBanner />
           <ChatInputForm />
         </div>
       )}
@@ -36,8 +63,6 @@ export const AgentChatWidget: React.FC = () => {
       {/* Full-res Figure Lightbox */}
       <FigureLightbox />
 
-      {/* Soft Warning Confirm New Chat Modal */}
-      <ConfirmNewChatModal />
     </>
   );
 };

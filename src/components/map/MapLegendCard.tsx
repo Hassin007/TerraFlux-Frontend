@@ -2,21 +2,17 @@
 
 import React, { useMemo } from 'react';
 import { useClimateStore } from '../../stores/useClimateStore';
-import { getVariableColormap, ColorStop } from '../../utils/colormaps';
+import { getColorScaleTicks, getDisplayedColormap } from '../../utils/colormaps';
 
 export const MapLegendCard: React.FC = () => {
-  const { selectedVariable, showRasterLayer, gridResult, appliedRainfallBounds } = useClimateStore();
+  const {
+    selectedVariable, showRasterLayer, gridResult, activeLayerMode, appliedRainfallBounds, geeTileColorStops,
+  } = useClimateStore();
 
-  const colormap = useMemo(() => {
-    if (selectedVariable === 'precipitation_sum' && appliedRainfallBounds) {
-      return getVariableColormap(
-        selectedVariable,
-        appliedRainfallBounds.min,
-        appliedRainfallBounds.max
-      );
-    }
-    return getVariableColormap(selectedVariable);
-  }, [selectedVariable, appliedRainfallBounds]);
+  const colormap = useMemo(
+    () => getDisplayedColormap(selectedVariable, appliedRainfallBounds, geeTileColorStops),
+    [selectedVariable, appliedRainfallBounds, geeTileColorStops],
+  );
 
   const stops = colormap.stops;
   const minVal = stops[0].value;
@@ -33,35 +29,10 @@ export const MapLegendCard: React.FC = () => {
       .join(', ');
   }, [stops, minVal, range]);
 
-  // Select spaced, non-overlapping tick stops (minimum 15% distance apart)
-  const displayStops = useMemo(() => {
-    const result: ColorStop[] = [];
-    let lastPct = -100;
-
-    for (let i = 0; i < stops.length; i++) {
-      const s = stops[i];
-      const pct = ((s.value - minVal) / range) * 100;
-
-      // Always include first and last; require >= 15% gap for intermediate ticks
-      if (i === 0) {
-        result.push(s);
-        lastPct = pct;
-      } else if (i === stops.length - 1) {
-        // If last stop is too close to previous intermediate stop, remove previous
-        if (pct - lastPct < 14 && result.length > 1) {
-          result.pop();
-        }
-        result.push(s);
-      } else if (pct - lastPct >= 15 && 100 - pct >= 14) {
-        result.push(s);
-        lastPct = pct;
-      }
-    }
-    return result;
-  }, [stops, minVal, range]);
+  const displayStops = useMemo(() => getColorScaleTicks(stops), [stops]);
 
   // Guard condition strictly AFTER all hooks are called
-  if (!showRasterLayer || !gridResult.points || gridResult.points.length === 0) {
+  if (!showRasterLayer || (activeLayerMode !== 'gee_tiles' && gridResult.points.length < 2)) {
     return null;
   }
 

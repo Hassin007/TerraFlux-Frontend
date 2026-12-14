@@ -3,25 +3,26 @@
 import React, { useState } from 'react';
 import { useStudioStore } from '../../stores/useStudioStore';
 import { exportFigure, downloadBase64Image } from '../../api/figureApi';
+import { figureDownloadName } from '../../utils/figureDownload';
 import { Download, FileText, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 
 export const ExportActionToolbar: React.FC = () => {
-  const { request, previewBase64, setDpi, isExporting, setExporting } = useStudioStore();
+  const { request, setDpi, isExporting, setExporting } = useStudioStore();
   const [downloadSuccessName, setDownloadSuccessName] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const handleExport = async (format: 'png' | 'pdf' | 'svg') => {
+    const { request: exportRequest, previewBase64 } = useStudioStore.getState();
     setExporting(true, `Exporting ${format.toUpperCase()}...`);
     setErrorMessage(null);
 
-    const cleanRegion = (request.region_name || 'Region').replace(/[^a-zA-Z0-9]/g, '_');
-    const fallbackFilename = `TerraFlux_${cleanRegion}_${request.figure_type || 'chart'}.${format}`;
+    const fallbackFilename = figureDownloadName(exportRequest, format);
 
     try {
       const downloadedFilename = await exportFigure({
-        ...request,
+        ...exportRequest,
         format,
-        dpi: request.dpi || 300,
+        dpi: exportRequest.dpi || 300,
       });
 
       setExporting(false, null);

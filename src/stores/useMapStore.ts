@@ -16,6 +16,20 @@ const emptyFeatureCollection: GeoJsonFeatureCollection = {
   features: [],
 };
 
+const emptyBoundary = {
+  activeGeoJson: emptyFeatureCollection,
+  invertedMaskGeoJson: emptyFeatureCollection,
+  activeBbox: null,
+  targetFitBbox: null,
+  isLoadingBoundary: false,
+  hasLoadedMap: false,
+  boundaryNotice: null,
+  boundaryStrategy: null,
+  boundaryError: null,
+};
+
+let boundaryRequest: AbortController | undefined;
+
 interface MapState {
   selectedRegion: RegionCandidate | null;
   activeRegion: RegionCandidate | null;
@@ -62,25 +76,16 @@ export const useMapStore = create<MapState>((set, get) => ({
     pitch: 0,
     bearing: 0,
   },
-  activeGeoJson: emptyFeatureCollection,
-  invertedMaskGeoJson: emptyFeatureCollection,
-  activeBbox: null,
-  targetFitBbox: null,
-  isLoadingBoundary: false,
-  hasLoadedMap: false,
-  boundaryNotice: null,
-  boundaryStrategy: null,
-  boundaryError: null,
+  ...emptyBoundary,
 
   selectRegion: (region: RegionCandidate) => {
+    boundaryRequest?.abort();
     const initialZoom = region.admin_level_hint === 0 ? 4.5 : region.admin_level_hint === 1 ? 6.0 : 8.0;
     set({
+      ...emptyBoundary,
       selectedRegion: region,
       activeRegion: region,
       adminLevel: region.admin_level_hint,
-      boundaryError: null,
-      boundaryNotice: null,
-      hasLoadedMap: false,
       camera: {
         center: [region.lon, region.lat],
         zoom: initialZoom,
@@ -91,21 +96,18 @@ export const useMapStore = create<MapState>((set, get) => ({
   },
 
   clearSelectedRegion: () => {
+    boundaryRequest?.abort();
     set({
+      ...emptyBoundary,
       selectedRegion: null,
       activeRegion: null,
-      hasLoadedMap: false,
-      activeGeoJson: emptyFeatureCollection,
-      invertedMaskGeoJson: emptyFeatureCollection,
-      activeBbox: null,
-      boundaryNotice: null,
-      boundaryStrategy: null,
-      boundaryError: null,
     });
   },
 
   setAdminLevel: (lvl) => {
-    set({ adminLevel: lvl });
+    if (get().adminLevel === lvl) return;
+    boundaryRequest?.abort();
+    set({ ...emptyBoundary, adminLevel: lvl });
   },
 
   fetchBoundaryAndApply: async () => {
@@ -113,6 +115,9 @@ export const useMapStore = create<MapState>((set, get) => ({
     if (!region) return false;
 
     const lvl = get().adminLevel;
+    boundaryRequest?.abort();
+    const controller = new AbortController();
+    boundaryRequest = controller;
     set({ isLoadingBoundary: true, boundaryError: null });
 
     try {
@@ -126,7 +131,8 @@ export const useMapStore = create<MapState>((set, get) => ({
         parent_chain: region.parent_chain || [],
       };
 
-      const res = await fetchBoundaryGeoJson(boundaryReq);
+      const res = await fetchBoundaryGeoJson(boundaryReq, controller.signal);
+      if (controller.signal.aborted) return false;
 
       if (res.status === 'ok' && res.geojson && res.geojson.features?.length > 0) {
         const maskGeoJson = buildInvertedWorldMask(res.geojson);
@@ -139,13 +145,13 @@ export const useMapStore = create<MapState>((set, get) => ({
           targetFitBbox: bbox,
           boundaryNotice: res.notice || null,
           boundaryStrategy: res.strategy || null,
-          isLoadingBoundary: false,
           hasLoadedMap: true,
           boundaryError: null,
         });
         return true;
       }
     } catch (err: any) {
+      if (controller.signal.aborted) return false;
       console.warn('[boundary] Boundary fetch fallback:', err);
       const fallbackGeoJson = getRegionFeatureCollection(region.short_name);
       const fallbackMaskGeoJson = buildInvertedWorldMask(fallbackGeoJson);
@@ -158,11 +164,12 @@ export const useMapStore = create<MapState>((set, get) => ({
         targetFitBbox: fallbackBbox,
         boundaryNotice: err.message || 'Using local boundary estimate',
         boundaryStrategy: 'local_fallback',
-        isLoadingBoundary: false,
         hasLoadedMap: true,
         boundaryError: null,
       });
       return true;
+    } finally {
+      if (!controller.signal.aborted) set({ isLoadingBoundary: false });
     }
     return false;
   },

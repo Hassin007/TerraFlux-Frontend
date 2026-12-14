@@ -1,11 +1,12 @@
 // ── TerraFlux AI Climate Assistant Analysis Engine (Native SSE Transport) ────
 
-import { API_BASE } from './client';
-import { AgentSSEEvent, RateLimit429Response } from '../types';
-import { getAnonymousId } from '../utils/anonymousId';
+import { apiResponseError, authenticatedFetch } from './client';
+import { AgentSSEEvent } from '../types';
 
 export interface AnalyzePayload {
   prompt: string;
+  request_id: string;
+  retry_turn_id?: string;
   conversation_id?: string | null;
   region_name?: string;
   variable?: string;
@@ -33,51 +34,19 @@ export async function streamAgentAnalysis(
     formattedQuery = `[Context: ${contextParts.join(', ')}]\nUser Query: ${payload.prompt.trim()}`;
   }
 
-  const anonymousId = getAnonymousId();
-  const url = `${API_BASE}/api/agent/analyze`;
-
-  const response = await fetch(url, {
+  const response = await authenticatedFetch('/api/agent/analyze', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'text/event-stream',
-    },
+    headers: { Accept: 'text/event-stream' },
     body: JSON.stringify({
       query: formattedQuery,
-      anonymous_id: anonymousId,
+      prompt: payload.prompt,
+      request_id: payload.request_id,
+      retry_turn_id: payload.retry_turn_id,
       conversation_id: payload.conversation_id || null,
     }),
     signal,
   });
-
-  // Handle HTTP 429 IP Rate Limit / Daily Quota Exceeded
-  if (response.status === 429) {
-    let rateLimitData: RateLimit429Response | null = null;
-    try {
-      rateLimitData = await response.json();
-    } catch {
-      const retryHeader = response.headers.get('retry-after');
-      const retrySec = retryHeader ? parseInt(retryHeader, 10) : 300;
-      rateLimitData = {
-        error: 'rate_limited',
-        message: 'Request rate limit reached. Please wait before submitting a new query.',
-        retry_after: new Date(Date.now() + retrySec * 1000).toISOString(),
-      };
-    }
-    throw { status: 429, data: rateLimitData };
-  }
-
-  if (!response.ok) {
-    let errDetail = `HTTP ${response.status}: ${response.statusText}`;
-    try {
-      const errJson = await response.json();
-      if (errJson.detail) errDetail = errJson.detail;
-      else if (errJson.message) errDetail = errJson.message;
-    } catch {
-      // ignore json parse error
-    }
-    throw new Error(errDetail);
-  }
+  if (!response.ok) throw await apiResponseError(response);
 
   if (!response.body) {
     throw new Error('ReadableStream is not supported or response body is empty.');
@@ -102,12 +71,13 @@ export async function streamAgentAnalysis(
           const jsonStr = trimmed.slice(5).trim();
           if (!jsonStr) continue;
 
+          let parsed: AgentSSEEvent;
           try {
-            const event: AgentSSEEvent = JSON.parse(jsonStr);
-            onEvent(event);
-          } catch (jsonErr) {
-            console.warn('[agentApi] Malformed SSE data JSON line:', jsonStr, jsonErr);
+            parsed = JSON.parse(jsonStr);
+          } catch {
+            throw new Error('TerraFlux returned an invalid chat event.');
           }
+          onEvent(parsed);
         }
       }
     }

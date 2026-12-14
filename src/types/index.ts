@@ -82,6 +82,17 @@ export type LayerMode = 'gee_tiles' | 'canvas_sampling' | 'none';
 
 export type RainfallScaleMode = 'auto' | 'standard' | 'custom';
 
+export interface ColorStop {
+  value: number;
+  color: string;
+  label?: string;
+}
+
+export interface MapColorScale {
+  unit: string;
+  stops: Array<ColorStop & { show_tick: boolean }>;
+}
+
 export interface GEETileRequest {
   region_name: string;
   country_code?: string;
@@ -104,6 +115,7 @@ export interface GEETileResponse {
   tile_url: string;
   vis_min?: number;
   vis_max?: number;
+  color_stops?: ColorStop[];
   message?: string;
 }
 
@@ -131,16 +143,7 @@ export interface ClimateGridResult {
   start_date: string;
   end_date: string;
   points: ClimateSamplePoint[];
-  stats: {
-    mean: number;
-    min: number;
-    max: number;
-    std: number;
-    p10: number;
-    p90: number;
-    decadal_trend: number; // e.g. +0.31 °C / decade
-    baseline_diff: number;
-  };
+  stats: ClimateGridResponse['stats'] | null;
   notice?: string | null;
 }
 
@@ -161,8 +164,6 @@ export interface ClimateGridResponse {
     std: number;
     p10: number;
     p90: number;
-    decadal_trend: number;
-    baseline_diff: number;
   };
   notice?: string | null;
 }
@@ -266,6 +267,8 @@ export interface FigureRequest {
   vis_min?: number;
   vis_max?: number;
   climate_grid?: any[];
+  aggregation_mode?: 'mean' | 'max' | 'min';
+  map_color_scale?: MapColorScale;
   rainfall_scale_mode?: RainfallScaleMode;
 }
 
@@ -286,7 +289,7 @@ export interface FigureItem {
 
 // ── AI Climate Assistant Contracts ───────────────────────────────────────────
 
-export type UILockState = 'idle' | 'streaming' | 'cooldown' | 'session_expired' | 'daily_quota';
+export type UILockState = 'idle' | 'streaming' | 'daily_quota';
 export type MessageRole = 'user' | 'assistant' | 'system';
 export type GuardrailType = 'blocked' | 'token_limit' | 'inactivity_expired' | 'daily_quota_exceeded' | 'error';
 export type EndReason = 'token_limit' | 'inactivity_expired' | 'daily_quota_exceeded';
@@ -388,6 +391,8 @@ export interface ChatMessage {
   thoughts?: string[];
   figures?: FigureItem[];
   forecast?: WeatherForecastData;
+  mapAction?: MapActionPayload;
+  turnStatus?: 'pending' | 'interrupted';
   warnings?: string[];
   isGuardrail?: boolean;
   guardrailType?: GuardrailType;
@@ -464,28 +469,6 @@ export interface BlockedSSEEvent {
   message: string;
 }
 
-export interface SessionExpiredSSEEvent {
-  type: 'session_expired_notice';
-  message: string;
-  conversation_id?: string;
-}
-
-export interface ConversationEndedSSEEvent {
-  type: 'conversation_ended';
-  reason: 'token_limit' | 'inactivity_expired' | 'daily_quota_exceeded';
-  message: string;
-  tokens_used: number;
-  token_limit: number;
-}
-
-export interface DailyQuotaExceededSSEEvent {
-  type: 'daily_quota_exceeded';
-  message: string;
-  retry_after?: string;
-  tokens_used?: number;
-  token_limit?: number;
-}
-
 export interface ThoughtDeltaSSEEvent {
   type: 'thought_delta';
   delta: string;
@@ -502,21 +485,11 @@ export interface ErrorSSEEvent {
 }
 
 export type AgentSSEEvent =
+  | { type: 'conversation_started'; conversation_id: string }
   | StatusSSEEvent
   | ThoughtSSEEvent
   | ThoughtDeltaSSEEvent
   | ContentDeltaSSEEvent
   | ResultSSEEvent
   | BlockedSSEEvent
-  | SessionExpiredSSEEvent
-  | ConversationEndedSSEEvent
-  | DailyQuotaExceededSSEEvent
   | ErrorSSEEvent;
-
-export interface RateLimit429Response {
-  error: 'rate_limited' | 'daily_quota_exceeded' | string;
-  message?: string;
-  retry_after: string; // ISO 8601 UTC timestamp
-  tokens_used?: number;
-  token_limit?: number;
-}

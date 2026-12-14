@@ -8,6 +8,8 @@ import { ToolStepsAccordion } from './ToolStepsAccordion';
 import { FigureCard } from './FigureCard';
 import { ForecastCard } from './ForecastCard';
 import { GuardrailMessage } from './GuardrailMessage';
+import { openAgentMap } from '../../utils/openAgentMap';
+import { useAgentStream } from '../../hooks/useAgentStream';
 import { User, Copy, Check } from 'lucide-react';
 
 export const ChatMessageList: React.FC = () => {
@@ -18,6 +20,7 @@ export const ChatMessageList: React.FC = () => {
     streamingContent,
     uiLockState,
   } = useAgentStore();
+  const { submitQuery } = useAgentStream();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -52,6 +55,20 @@ export const ChatMessageList: React.FC = () => {
             <div key={msg.id} className="flex justify-end gap-2">
               <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-[#176B63]/10 border border-[#176B63]/25 p-3 text-[#17211D]">
                 <p className="leading-relaxed whitespace-pre-wrap">{msg.content}</p>
+                {msg.turnStatus === 'pending' && <p className="mt-1 text-[#65716B]">Reply in progress</p>}
+                {msg.turnStatus === 'interrupted' && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <span className="text-[#65716B]">Reply interrupted</span>
+                    <button
+                      type="button"
+                      onClick={() => submitQuery(msg.content, undefined, undefined, msg.id)}
+                      disabled={uiLockState !== 'idle'}
+                      className="font-semibold text-[#176B63] underline disabled:opacity-50"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
                 <span className="text-[10px] font-mono-data text-[#557A5A] block text-right mt-1">
                   {new Date(msg.timestamp).toLocaleTimeString([], {
                     hour: '2-digit',
@@ -126,6 +143,12 @@ export const ChatMessageList: React.FC = () => {
               <AgentLogoBadge size="sm" />
             </div>
             <div className="max-w-[90%] space-y-2 flex-1">
+              {msg.mapAction && (
+                <button type="button" className="font-semibold text-[#176B63] underline"
+                  onClick={() => msg.mapAction && openAgentMap(msg.mapAction)}>
+                  Open map result
+                </button>
+              )}
               {/* Collapsible Reasoning Process Accordion */}
               {msg.thoughts && msg.thoughts.length > 0 && (
                 <ThinkingAccordion

@@ -8,8 +8,9 @@ import { useClimateStore } from '../../stores/useClimateStore';
 import { MapOverlayHUD } from './MapOverlayHUD';
 import { MapLegendCard } from './MapLegendCard';
 import {
+  formatClimateTooltipValue,
   getColorForValue,
-  getVariableColormap,
+  getDisplayedColormap,
   buildPolygonClippedRaster,
 } from '../../utils/colormaps';
 import { ClimateSamplePoint } from '../../types';
@@ -49,11 +50,17 @@ export const MapContainer: React.FC = () => {
     isLoadingClimate,
     activeLayerMode,
     geeTileUrl,
+    geeTileColorStops,
+    appliedRainfallBounds,
     isTileLoading,
   } = useClimateStore();
 
-  const colormap = useMemo(() => getVariableColormap(selectedVariable), [selectedVariable]);
+  const colormap = useMemo(
+    () => getDisplayedColormap(selectedVariable, appliedRainfallBounds, geeTileColorStops),
+    [selectedVariable, appliedRainfallBounds, geeTileColorStops],
+  );
   const currentTileUrlRef = useRef<string | null>(null);
+  const styleReadyRef = useRef(false);
 
   // Bulletproof raster basemap style configurations with clean, watermark-free tile endpoints
   const getStyleObject = (style: 'light' | 'topo' | 'satellite' | 'dark'): maplibregl.StyleSpecification => {
@@ -146,8 +153,6 @@ export const MapContainer: React.FC = () => {
   // Update Layers (Inverted Mask, GEE Raster Tiles, Canvas Fallback, Boundary Outlines)
   const updateMapLayers = useCallback(
     (map: maplibregl.Map) => {
-      if (!map.isStyleLoaded()) return;
-
       try {
         // ── 1. Inverted Mask Source & Layer ─────────────────────────────────────
         if (map.getSource('inverted-mask-src')) {
@@ -291,7 +296,7 @@ export const MapContainer: React.FC = () => {
           if (hasPoints && hasBoundary) {
             const raster = buildPolygonClippedRaster(
               gridResult.points,
-              selectedVariable,
+              colormap,
               activeGeoJson,
               720,
               0.85
@@ -365,10 +370,17 @@ export const MapContainer: React.FC = () => {
       activeLayerMode,
       geeTileUrl,
       gridResult,
-      selectedVariable,
+      colormap,
       showRasterLayer,
     ]
   );
+
+  const updateLayersRef = useRef(updateMapLayers);
+  useEffect(() => {
+    updateLayersRef.current = updateMapLayers;
+    const map = mapInstanceRef.current;
+    if (map && styleReadyRef.current) updateMapLayers(map);
+  }, [updateMapLayers]);
 
   // Initialize MapLibre GL JS
   useEffect(() => {
@@ -405,14 +417,11 @@ export const MapContainer: React.FC = () => {
       setMapTick((t) => (t + 1) % 10000);
     });
 
-    map.on('load', () => {
-      map.resize();
-      updateMapLayers(map);
+    map.on('style.load', () => {
+      styleReadyRef.current = true;
+      updateLayersRef.current(map);
     });
-
-    map.on('styledata', () => {
-      updateMapLayers(map);
-    });
+    map.on('load', () => map.resize());
 
     map.on('error', (err) => {
       console.warn('[maplibre] Map error:', err);
@@ -429,31 +438,9 @@ export const MapContainer: React.FC = () => {
       resizeObserver.disconnect();
       map.remove();
       mapInstanceRef.current = null;
+      styleReadyRef.current = false;
     };
   }, [basemapStyle]);
-
-  // Trigger immediate layer updates when activeGeoJson, invertedMaskGeoJson, climate data or toggles change
-  useEffect(() => {
-    const map = mapInstanceRef.current;
-    if (!map) return;
-
-    if (map.isStyleLoaded()) {
-      updateMapLayers(map);
-    } else {
-      map.once('styledata', () => updateMapLayers(map));
-      map.once('load', () => updateMapLayers(map));
-    }
-  }, [
-    activeGeoJson,
-    invertedMaskGeoJson,
-    gridResult,
-    selectedVariable,
-    showRasterLayer,
-    showPointGrid,
-    activeLayerMode,
-    geeTileUrl,
-    updateMapLayers,
-  ]);
 
   // Fit camera bounds when targetFitBbox changes
   useEffect(() => {
@@ -489,48 +476,6 @@ export const MapContainer: React.FC = () => {
     }
   }, [targetFitBbox, clearTargetFitBbox]);
 
-  // Immediate toggle for Inverted Mask dimmer
-  useEffect(() => {
-    const map = mapInstanceRef.current;
-    if (map && map.isStyleLoaded() && map.getLayer('inverted-mask-layer')) {
-      map.setPaintProperty(
-        'inverted-mask-layer',
-        'fill-opacity',
-        invertedMaskEnabled ? 0.38 : 0
-      );
-    }
-  }, [invertedMaskEnabled]);
-
-  // Immediate toggle for Color Heatmap Raster layer (both GEE Tiles and Canvas)
-  useEffect(() => {
-    const map = mapInstanceRef.current;
-    if (!map || !map.isStyleLoaded()) return;
-
-    let updated = false;
-    if (map.getLayer('gee-climate-tile-layer')) {
-      map.setLayoutProperty(
-        'gee-climate-tile-layer',
-        'visibility',
-        showRasterLayer ? 'visible' : 'none'
-      );
-      updated = true;
-    }
-    if (map.getLayer('climate-raster-layer')) {
-      map.setLayoutProperty(
-        'climate-raster-layer',
-        'visibility',
-        showRasterLayer ? 'visible' : 'none'
-      );
-      updated = true;
-    }
-
-    if (updated) {
-      map.triggerRepaint();
-    } else if (showRasterLayer) {
-      updateMapLayers(map);
-    }
-  }, [showRasterLayer, updateMapLayers]);
-
   return (
     <div className="relative w-full h-full bg-[#F5F6F2] overflow-hidden" id="webgis-viewport">
       {/* MapLibre GL Canvas Container */}
@@ -547,7 +492,7 @@ export const MapContainer: React.FC = () => {
             const map = mapInstanceRef.current;
             if (!map) return null;
             const screenPos = map.project([pt.lon, pt.lat]);
-            const color = getColorForValue(pt.value, selectedVariable);
+            const color = getColorForValue(pt.value, colormap);
 
             const valStr = colormap.decimals === 0 ? `${Math.round(pt.value)}` : pt.value.toFixed(colormap.decimals);
             const unitStr = colormap.unit || pt.unit || '';
@@ -664,7 +609,7 @@ export const MapContainer: React.FC = () => {
           <div className="flex items-center justify-between gap-4 py-1 px-2 rounded-lg bg-blue-50/80 border border-blue-200/60">
             <span className="text-blue-800 font-semibold text-[11px]">{colormap.name}:</span>
             <span className="text-xs font-extrabold text-blue-900 font-mono-data">
-              {hoveredPointInfo.point.value} {colormap.unit}
+              {formatClimateTooltipValue(hoveredPointInfo.point.value)} {colormap.unit}
             </span>
           </div>
           {hoveredPointInfo.point.anomaly !== undefined && (

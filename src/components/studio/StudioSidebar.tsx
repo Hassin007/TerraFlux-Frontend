@@ -111,7 +111,7 @@ export const StudioSidebar: React.FC = () => {
             onChange={(e) => setVariable(e.target.value)}
             className="w-full bg-white text-xs font-semibold text-[#17211D] p-2.5 rounded-xl border border-[#DDE3DA] focus:border-[#176B63] focus:outline-none cursor-pointer"
           >
-            <optgroup label="🛰️ Primary GEE Variables (Multi-Decadal 1950–Present)">
+            <optgroup label="🛰️ Primary Variables (Multi-Decadal 1940–Present)">
               {GEE_PRIMARY_VARIABLES.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.label}

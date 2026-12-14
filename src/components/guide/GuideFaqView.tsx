@@ -112,8 +112,8 @@ const FAQ_ITEMS: FaqItem[] = [
     category: 'forecast',
     question: 'How does the Weather Prediction & 7-Day Forecasting feature work?',
     answer:
-      'TerraFlux integrates with high-resolution global numerical weather prediction models from Open-Meteo. When you ask for a forecast or type /forecast, the platform retrieves real-time live conditions (temperature, humidity, wind, pressure, cloud cover), a 7-day daily outlook with min/max temperatures and precipitation probabilities, and an expandable 24-hour hourly curve.',
-    badge: 'Live & 7-Day',
+      'TerraFlux utilizes high-resolution multi-model Numerical Weather Prediction (NWP) ensembles—seamlessly blending global atmospheric dynamical models (including ECMWF IFS, NOAA GFS, DWD ICON, and high-resolution convective-scale models like Météo-France AROME/ARPEGE) with continuous ground and satellite observations. When you request a forecast or type /forecast, the platform extracts real-time live conditions (temperature, humidity, wind, pressure, cloud cover), a 7-day daily outlook with min/max temperatures and precipitation probabilities, and an expandable 24-hour hourly curve.',
+    badge: 'NWP Multi-Model',
   },
   {
     id: 'forecast-natural-language',
@@ -135,7 +135,7 @@ const FAQ_ITEMS: FaqItem[] = [
     category: 'forecast',
     question: 'How is weather forecasting different from historical climate analytics?',
     answer:
-      '• Historical Climate Analytics (1980–Today): Explores 40+ years of ERA5 planetary reanalysis data to identify long-term decadal warming trends, multi-year droughts, and baseline anomalies.\n• Weather Forecasting (Today–14 Days): Projects forward-looking, near-term atmospheric dynamics using high-resolution meteorological models for operational planning.',
+      '• Historical Climate Analytics (1980–Today): Analyzes 40+ years of ERA5 global reanalysis data to identify long-term decadal warming trends, multi-year drought indices, and 30-year baseline anomalies (1991–2020).\n• Weather Forecasting (Today–14 Days): Solves forward-looking hydrodynamic and thermodynamic atmospheric equations using high-resolution NWP model ensembles (ECMWF IFS, NOAA GFS, DWD ICON) for operational day-to-day meteorological prediction.',
     badge: 'Climate vs Weather',
   },
 
@@ -486,7 +486,7 @@ export const GuideFaqView: React.FC = () => {
 
                 <div className="flex items-center gap-2 p-3 rounded-xl bg-purple-50/60 border border-purple-100 text-xs text-purple-900">
                   <ShieldCheck className="w-4 h-4 shrink-0 text-purple-700" />
-                  <span><strong>Grounded Calculations:</strong> The assistant queries actual satellite/reanalysis records and numerical weather prediction models, ensuring every number and trend is factual and verified.</span>
+                  <span><strong>Grounded Calculations:</strong> The assistant queries actual satellite/reanalysis records and multi-model numerical weather prediction ensembles (ECMWF IFS, NOAA GFS, DWD ICON), ensuring every number, forecast, and trend is factual and verified.</span>
                 </div>
               </div>
             </div>

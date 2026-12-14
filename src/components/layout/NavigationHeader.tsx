@@ -4,9 +4,16 @@ import React from 'react';
 import { useViewStore } from '../../stores/useViewStore';
 import { useAgentStore } from '../../stores/useAgentStore';
 import { useStudioStore } from '../../stores/useStudioStore';
-import { Globe, User, Search, Sparkles, BarChart3, Map } from 'lucide-react';
+import { Globe, Search, Sparkles, BarChart3, Map } from 'lucide-react';
 
-export const NavigationHeader: React.FC = () => {
+interface NavigationHeaderProps {
+  approved: boolean;
+  accountEmail?: string;
+  busy: boolean;
+  signOut: () => void;
+}
+
+export const NavigationHeader: React.FC<NavigationHeaderProps> = ({ approved, accountEmail, busy, signOut }) => {
   const { activeView, setActiveView, toggleCmdk } = useViewStore();
   const { togglePopover, isPopoverOpen } = useAgentStore();
   const { openStudio, openSaveMapModal } = useStudioStore();
@@ -66,6 +73,7 @@ export const NavigationHeader: React.FC = () => {
 
       {/* Trailing Actions */}
       <div className="flex items-center gap-2 md:gap-3 text-[#65716B]">
+        {approved && <>
         {/* Quick Search palette */}
         <button
           onClick={toggleCmdk}
@@ -111,6 +119,8 @@ export const NavigationHeader: React.FC = () => {
           <span className="hidden lg:inline">Assistant</span>
         </button>
 
+        </>}
+
         {/* Global GIS quick toggle */}
         <button
           onClick={() => setActiveView('app')}
@@ -121,11 +131,12 @@ export const NavigationHeader: React.FC = () => {
         </button>
 
         <button
-          onClick={() => setActiveView('app')}
-          className="p-1.5 rounded-lg hover:text-[#00524B] hover:bg-[#F5F6F2] transition-colors cursor-pointer"
-          title="Workspace Session"
+          onClick={approved ? signOut : () => setActiveView('app')}
+          disabled={busy}
+          className="whitespace-nowrap rounded-lg border border-[#DDE3DA] px-3 py-1.5 text-xs font-semibold text-[#00524B] hover:bg-[#F5F6F2] disabled:opacity-50"
+          title={accountEmail}
         >
-          <User className="w-5 h-5" />
+          {approved ? 'Sign out' : 'Sign in'}
         </button>
       </div>
     </header>

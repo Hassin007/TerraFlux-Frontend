@@ -12,6 +12,8 @@ import {
 import { useMapStore } from './useMapStore';
 import { useClimateStore, computeRainfallBounds } from './useClimateStore';
 import { previewFigure, fetchFigureCatalog } from '../api/figureApi';
+import { createFigurePreview } from '../utils/figurePreview';
+import { getDisplayedColormap, getMapColorScale } from '../utils/colormaps';
 
 interface StudioState {
   isStudioOpen: boolean;
@@ -55,8 +57,8 @@ const defaultChartRequest: FigureRequest = {
   country_code: '',
   admin_level: 0,
   variable: 'temperature_2m_mean',
-  start_year: 1980,
-  end_year: 2025,
+  start_year: 2020,
+  end_year: 2026,
   baseline_period: '1991-2020',
   preset: 'presentation_16_9',
   theme: 'publication_light',
@@ -70,8 +72,8 @@ const defaultSaveMapRequest: FigureRequest = {
   country_code: '',
   admin_level: 0,
   variable: 'temperature_2m_mean',
-  start_year: 1980,
-  end_year: 2025,
+  start_year: 2020,
+  end_year: 2026,
   baseline_period: '1991-2020',
   preset: 'presentation_16_9',
   theme: 'publication_light',
@@ -79,8 +81,8 @@ const defaultSaveMapRequest: FigureRequest = {
   dpi: 300,
 };
 
-let previewDebounceTimer: any = null;
-let saveMapPreviewDebounceTimer: any = null;
+const chartPreview = createFigurePreview(previewFigure);
+const saveMapPreview = createFigurePreview(previewFigure);
 
 export const useStudioStore = create<StudioState>((set, get) => ({
   isStudioOpen: false,
@@ -98,6 +100,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   catalog: null,
 
   openStudio: async (overrides) => {
+    get().closeSaveMapModal();
+    chartPreview.cancel();
     const mapState = useMapStore.getState();
     const climateState = useClimateStore.getState();
     const region = mapState.selectedRegion || mapState.activeRegion;
@@ -125,8 +129,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const admLevel = overrides?.admin_level !== undefined ? (overrides.admin_level as number) : (region ? (region.admin_level_hint ?? 0) : 0);
     const curVar = overrides?.variable || climateState.selectedVariable || 'temperature_2m_mean';
 
-    const sYear = climateState.startDate ? parseInt(climateState.startDate.split('-')[0]) : 1980;
-    const eYear = climateState.endDate ? parseInt(climateState.endDate.split('-')[0]) : 2025;
+    let sYear = climateState.startDate ? parseInt(climateState.startDate.split('-')[0]) : 2020;
+    let eYear = climateState.endDate ? parseInt(climateState.endDate.split('-')[0]) : 2026;
+    if (isNaN(sYear)) sYear = 2020;
+    if (isNaN(eYear)) eYear = 2026;
+    // For multi-year anomaly/trend charts, ensure at least a 3-year window if single year is selected
+    if (eYear <= sYear) {
+      sYear = Math.max(1940, eYear - 3);
+    }
 
     const newRequest: FigureRequest = {
       ...get().request,
@@ -140,8 +150,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       latitude: region ? region.lat : (overrides?.latitude ?? 0),
       longitude: region ? region.lon : (overrides?.longitude ?? 0),
       variable: curVar,
-      start_year: isNaN(sYear) ? 1980 : sYear,
-      end_year: isNaN(eYear) ? 2025 : eYear,
+      start_year: sYear,
+      end_year: eYear,
       start_date: climateState.startDate,
       end_date: climateState.endDate,
       ...(overrides || {}),
@@ -151,9 +161,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     await get().fetchPreview();
   },
 
-  closeStudio: () => set({ isStudioOpen: false }),
+  closeStudio: () => {
+    chartPreview.cancel();
+    set({ isStudioOpen: false, previewBase64: null, isLoadingPreview: false, previewError: null });
+  },
 
   openSaveMapModal: async (overrides) => {
+    get().closeStudio();
+    saveMapPreview.cancel();
     const mapState = useMapStore.getState();
     const climateState = useClimateStore.getState();
     const region = mapState.selectedRegion || mapState.activeRegion;
@@ -180,31 +195,33 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const admLevel = overrides?.admin_level !== undefined ? (overrides.admin_level as number) : (region ? (region.admin_level_hint ?? 0) : 0);
     const curVar = overrides?.variable || climateState.selectedVariable || 'temperature_2m_mean';
 
-    const sYear = climateState.startDate ? parseInt(climateState.startDate.split('-')[0]) : 1980;
-    const eYear = climateState.endDate ? parseInt(climateState.endDate.split('-')[0]) : 2025;
+    let sYear = climateState.startDate ? parseInt(climateState.startDate.split('-')[0]) : 2020;
+    let eYear = climateState.endDate ? parseInt(climateState.endDate.split('-')[0]) : 2026;
+    if (isNaN(sYear)) sYear = 2020;
+    if (isNaN(eYear)) eYear = 2026;
 
-    // Calculate effective visual scale bounds for precipitation
-    let vmin: number | undefined = undefined;
-    let vmax: number | undefined = undefined;
-    if (curVar === 'precipitation_sum') {
-      const bounds = computeRainfallBounds(
+    const usesMapSelection = curVar === climateState.selectedVariable &&
+      (!overrides?.region_name || overrides.region_name === climateState.gridResult.region_name) &&
+      (!overrides?.start_date || overrides.start_date === climateState.startDate) &&
+      (!overrides?.end_date || overrides.end_date === climateState.endDate) &&
+      (!overrides?.aggregation_mode || overrides.aggregation_mode === climateState.aggregationMode);
+    const rainfallBounds = curVar === 'precipitation_sum'
+      ? (usesMapSelection ? climateState.appliedRainfallBounds : null) ?? computeRainfallBounds(
         climateState.rainfallScaleMode,
-        climateState.rainfallCustomMin,
-        climateState.rainfallCustomMax,
-        climateState.startDate,
-        climateState.endDate,
-        climateState.gridResult.points
-      );
-      vmin = bounds.min;
-      vmax = bounds.max;
-    }
-
-    // Reuse live map grid if points exist and match the currently selected variable
-    const hasLiveGrid = Boolean(
-      climateState.gridResult.points &&
-      climateState.gridResult.points.length >= 3 &&
-      climateState.gridResult.variable === curVar
+        overrides?.vis_min ?? climateState.rainfallCustomMin,
+        overrides?.vis_max ?? climateState.rainfallCustomMax,
+        overrides?.start_date || climateState.startDate,
+        overrides?.end_date || climateState.endDate,
+        usesMapSelection ? climateState.gridResult.points : [],
+      )
+      : null;
+    const displayColormap = getDisplayedColormap(
+      curVar, rainfallBounds, usesMapSelection ? climateState.geeTileColorStops : null,
     );
+
+    const hasLiveGrid = usesMapSelection &&
+      climateState.gridResult.points.length >= 3 &&
+      climateState.gridResult.variable === curVar;
 
     const newMapRequest: FigureRequest = {
       ...get().saveMapRequest,
@@ -218,13 +235,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       latitude: region ? region.lat : (overrides?.latitude ?? 0),
       longitude: region ? region.lon : (overrides?.longitude ?? 0),
       variable: curVar,
-      start_year: isNaN(sYear) ? 1980 : sYear,
-      end_year: isNaN(eYear) ? 2025 : eYear,
+      start_year: sYear,
+      end_year: eYear,
       start_date: climateState.startDate,
       end_date: climateState.endDate,
       grid_size: hasLiveGrid ? (climateState.gridSize || 6) : 5,
-      vis_min: vmin,
-      vis_max: vmax,
+      vis_min: rainfallBounds?.min,
+      vis_max: rainfallBounds?.max,
+      map_color_scale: getMapColorScale(displayColormap),
+      aggregation_mode: climateState.aggregationMode,
       rainfall_scale_mode: climateState.rainfallScaleMode,
       climate_grid: hasLiveGrid ? climateState.gridResult.points : undefined,
       ...(overrides || {}),
@@ -234,7 +253,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     await get().fetchSaveMapPreview();
   },
 
-  closeSaveMapModal: () => set({ isSaveMapOpen: false }),
+  closeSaveMapModal: () => {
+    saveMapPreview.cancel();
+    set({ isSaveMapOpen: false, saveMapPreviewBase64: null, isLoadingSaveMapPreview: false, saveMapPreviewError: null });
+  },
 
   loadCatalog: async () => {
     try {
@@ -246,65 +268,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   fetchPreview: async () => {
-    clearTimeout(previewDebounceTimer);
-    previewDebounceTimer = setTimeout(async () => {
-      const req = get().request;
-      if (!req.region_name || req.region_name.trim() === '') {
-        set({ isLoadingPreview: false, previewBase64: null, previewError: null });
-        return;
-      }
-
-      set({ isLoadingPreview: true, previewError: null });
-
-      try {
-        const res = await previewFigure(req);
-        if (res.status === 'success' && res.image_base64) {
-          set({
-            previewBase64: res.image_base64,
-            isLoadingPreview: false,
-            previewError: null,
-          });
-          return;
-        }
-      } catch (err: any) {
-        console.warn('[studio] Server preview error:', err);
-        set({
-          isLoadingPreview: false,
-          previewError: err?.message || 'Server preview failed',
-        });
-      }
-    }, 300);
+    chartPreview.schedule(get().request, ({ image, loading, error }) => {
+      set({ previewBase64: image, isLoadingPreview: loading, previewError: error });
+    });
   },
 
   fetchSaveMapPreview: async () => {
-    clearTimeout(saveMapPreviewDebounceTimer);
-    saveMapPreviewDebounceTimer = setTimeout(async () => {
-      const req = get().saveMapRequest;
-      if (!req.region_name || req.region_name.trim() === '') {
-        set({ isLoadingSaveMapPreview: false, saveMapPreviewBase64: null, saveMapPreviewError: null });
-        return;
-      }
-
-      set({ isLoadingSaveMapPreview: true, saveMapPreviewError: null });
-
-      try {
-        const res = await previewFigure(req);
-        if (res.status === 'success' && res.image_base64) {
-          set({
-            saveMapPreviewBase64: res.image_base64,
-            isLoadingSaveMapPreview: false,
-            saveMapPreviewError: null,
-          });
-          return;
-        }
-      } catch (err: any) {
-        console.warn('[studio] Server save-map preview error:', err);
-        set({
-          isLoadingSaveMapPreview: false,
-          saveMapPreviewError: err?.message || 'Server map preview failed',
-        });
-      }
-    }, 300);
+    saveMapPreview.schedule(get().saveMapRequest, ({ image, loading, error }) => {
+      set({ saveMapPreviewBase64: image, isLoadingSaveMapPreview: loading, saveMapPreviewError: error });
+    });
   },
 
   setFigureType: (type) => {
@@ -369,6 +341,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         rainfall_scale_mode: mode,
         vis_min: bounds.min,
         vis_max: bounds.max,
+        map_color_scale: getMapColorScale(getDisplayedColormap('precipitation_sum', bounds)),
       },
     }));
     get().fetchSaveMapPreview();

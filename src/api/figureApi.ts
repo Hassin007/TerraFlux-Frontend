@@ -1,7 +1,8 @@
 // ── TerraFlux Scientific Figure Studio API Service ─────────────────────────
 
-import { apiClient, API_BASE } from './client';
+import { apiClient, authenticatedFetch } from './client';
 import { FigureRequest, FigureCatalog } from '../types';
+import { figureDownloadName, filenameFromDisposition } from '../utils/figureDownload';
 
 export interface PreviewResponse {
   status: string;
@@ -43,14 +44,11 @@ export function downloadBase64Image(base64Data: string, filename: string): void 
  * Requests a publication-grade rendered figure (PNG, SVG, PDF) from the backend server.
  */
 export async function exportFigure(req: FigureRequest): Promise<string> {
-  const url = `${API_BASE}/api/figure/export`;
   const format = req.format || 'png';
-  const cleanRegion = (req.region_name || 'Region').replace(/[^a-zA-Z0-9]/g, '_');
-  let filename = `TerraFlux_${cleanRegion}_${req.figure_type}.${format}`;
 
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await authenticatedFetch('/api/figure/export', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -84,14 +82,9 @@ export async function exportFigure(req: FigureRequest): Promise<string> {
     );
   }
 
-  // Get filename from Content-Disposition header if present
-  const disposition = response.headers.get('content-disposition');
-  if (disposition && disposition.includes('filename=')) {
-    const match = disposition.match(/filename="?([^"]+)"?/);
-    if (match && match[1]) {
-      filename = match[1];
-    }
-  }
+  const filename = filenameFromDisposition(
+    response.headers.get('content-disposition'), figureDownloadName(req, format),
+  );
 
   const blob = await response.blob();
   const blobUrl = window.URL.createObjectURL(blob);

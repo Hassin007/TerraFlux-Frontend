@@ -2,13 +2,14 @@
 
 import React, { useState, useEffect } from 'react';
 import { useAgentStore } from '../../stores/useAgentStore';
-import { API_BASE } from '../../api/client';
+import { useAgentFigure } from '../../hooks/useAgentFigure';
 import { X, Download, AlertCircle, Loader2 } from 'lucide-react';
 
 export const FigureLightbox: React.FC = () => {
   const { lightboxFigure, setLightboxFigure } = useAgentStore();
   const [hasError, setHasError] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const image = useAgentFigure(lightboxFigure?.url);
 
   // Reset loading and error states when a new figure is selected
   useEffect(() => {
@@ -22,47 +23,17 @@ export const FigureLightbox: React.FC = () => {
 
   const title = lightboxFigure.title || `Diagnostic Chart: ${lightboxFigure.region_name || 'Region'}`;
   const isRealUrl = Boolean(lightboxFigure.url && lightboxFigure.url !== 'generated-chart-active');
-  const imgUrl = isRealUrl
-    ? (lightboxFigure.url || '').startsWith('http')
-      ? lightboxFigure.url || ''
-      : `${API_BASE}${(lightboxFigure.url || '').startsWith('/') ? '' : '/'}${lightboxFigure.url}`
-    : '';
+  const imgUrl = image?.url;
+  const unavailable = hasError || image?.error;
 
-  const [isDownloading, setIsDownloading] = useState(false);
-
-  const handleDownload = async () => {
-    if (!isRealUrl || hasError || !imgUrl || isDownloading) return;
-    setIsDownloading(true);
-
-    try {
-      const res = await fetch(imgUrl);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const blob = await res.blob();
-      const blobUrl = window.URL.createObjectURL(blob);
-
-      const ext = lightboxFigure.format || 'png';
-      const cleanRegion = (lightboxFigure.region_name || 'Region').replace(/[^a-zA-Z0-9]/g, '_');
-      const filename = `TerraFlux_${cleanRegion}_${lightboxFigure.figure_type || 'figure'}.${ext}`;
-
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(blobUrl);
-    } catch (err) {
-      console.error('[Lightbox] Download error:', err);
-      // Fallback
-      const link = document.createElement('a');
-      link.href = imgUrl;
-      link.download = `TerraFlux_${(lightboxFigure.region_name || 'Region').replace(/[^a-zA-Z0-9]/g, '_')}.${lightboxFigure.format || 'png'}`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    } finally {
-      setIsDownloading(false);
-    }
+  const handleDownload = () => {
+    if (!imgUrl || unavailable) return;
+    const ext = lightboxFigure.format || 'png';
+    const cleanRegion = (lightboxFigure.region_name || 'Region').replace(/[^a-zA-Z0-9]/g, '_');
+    const link = document.createElement('a');
+    link.href = imgUrl;
+    link.download = `TerraFlux_${cleanRegion}_${lightboxFigure.figure_type || 'figure'}.${ext}`;
+    link.click();
   };
 
   return (
@@ -87,7 +58,7 @@ export const FigureLightbox: React.FC = () => {
 
         {/* Full-res Visual Body */}
         <div className="p-6 bg-[#FBFBFA] flex-1 flex items-center justify-center overflow-auto min-h-[350px] relative">
-          {hasError ? (
+          {unavailable ? (
             <div className="flex flex-col items-center justify-center p-8 text-center max-w-md animate-in fade-in duration-200">
               <div className="w-12 h-12 rounded-full bg-[#B9822B]/10 border border-[#B9822B]/20 flex items-center justify-center mb-4 text-[#B9822B]">
                 <AlertCircle className="w-6 h-6" />
@@ -111,7 +82,7 @@ export const FigureLightbox: React.FC = () => {
                   <span className="text-xs font-mono-data text-[#65716B]">Loading high-resolution figure...</span>
                 </div>
               )}
-              <img
+              {imgUrl && <img
                 src={imgUrl}
                 alt={title}
                 onLoad={() => setIsLoading(false)}
@@ -122,7 +93,7 @@ export const FigureLightbox: React.FC = () => {
                 className={`max-w-full max-h-[60vh] object-contain rounded-lg border border-[#DDE3DA] shadow-xs transition-opacity duration-200 ${
                   isLoading ? 'opacity-0' : 'opacity-100'
                 }`}
-              />
+              />}
             </>
           ) : (
             <svg className="w-full max-w-2xl h-80" viewBox="0 0 600 300">
@@ -158,19 +129,15 @@ export const FigureLightbox: React.FC = () => {
           <span className="text-[#65716B]">Publication-Grade Climate Figure</span>
           <button
             onClick={handleDownload}
-            disabled={!isRealUrl || hasError || isDownloading}
+            disabled={!imgUrl || unavailable}
             className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-bold transition-all shadow-xs ${
-              !isRealUrl || hasError || isDownloading
+              !imgUrl || unavailable
                 ? 'bg-[#DDE3DA] text-[#65716B] cursor-not-allowed opacity-60'
                 : 'bg-[#176B63] hover:bg-[#135952] text-white cursor-pointer'
             }`}
           >
-            {isDownloading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Download className="w-3.5 h-3.5" />
-            )}
-            <span>{isDownloading ? 'Downloading...' : 'Download High-Res'}</span>
+            <Download className="w-3.5 h-3.5" />
+            <span>Download High-Res</span>
           </button>
         </div>
       </div>

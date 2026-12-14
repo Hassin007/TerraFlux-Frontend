@@ -14,34 +14,22 @@ import {
 export const ChatHeader: React.FC = () => {
   const {
     uiLockState,
-    activeConversation,
+    dailyTokensUsed,
+    dailyTokenLimit,
     isExpanded,
     toggleExpand,
-    openConfirmNewChat,
     startNewConversation,
     togglePopover,
   } = useAgentStore();
 
-  const handleNewChatClick = () => {
-    // If conversation has more than initial welcome message, show soft warning confirmation
-    if (activeConversation.messages.length > 1) {
-      openConfirmNewChat();
-    } else {
-      startNewConversation();
-    }
-  };
-
-  const isNearLimit = activeConversation.tokensUsed >= activeConversation.tokenLimit * 0.9;
+  const isNearLimit = dailyTokensUsed >= dailyTokenLimit * 0.9;
 
   const getStatusBadge = () => {
     switch (uiLockState) {
       case 'streaming':
         return { text: 'EXECUTING', color: 'text-[#176B63] border-[#176B63]/30 bg-[#176B63]/10 font-bold', status: 'streaming' as const };
-      case 'cooldown':
       case 'daily_quota':
         return { text: 'RATE LIMITED', color: 'text-[#B9822B] border-[#B9822B]/30 bg-[#B9822B]/10', status: 'cooldown' as const };
-      case 'session_expired':
-        return { text: 'IDLE EXPIRED', color: 'text-rose-600 border-rose-200 bg-rose-50', status: 'expired' as const };
       default:
         return { text: 'ONLINE', color: 'text-[#176B63] border-[#DDE3DA] bg-white', status: 'online' as const };
     }
@@ -72,7 +60,7 @@ export const ChatHeader: React.FC = () => {
           {/* Usage Telemetry */}
           <div className="flex items-center gap-1 text-[10px] font-mono-data text-[#65716B]">
             <span className={isNearLimit ? 'text-[#B9822B] font-bold' : ''}>
-              CAPACITY: {activeConversation.tokensUsed.toLocaleString()} / {activeConversation.tokenLimit.toLocaleString()}
+              TODAY: {dailyTokensUsed.toLocaleString()} / {dailyTokenLimit.toLocaleString()}
             </span>
             {isNearLimit && <AlertTriangle className="w-3 h-3 text-[#B9822B]" />}
           </div>
@@ -83,7 +71,7 @@ export const ChatHeader: React.FC = () => {
       <div className="flex items-center gap-1 text-[#65716B]">
         {/* New Session Button */}
         <button
-          onClick={handleNewChatClick}
+          onClick={() => startNewConversation()}
           disabled={uiLockState === 'streaming'}
           className="p-1.5 rounded-lg hover:text-[#17211D] hover:bg-[#DDE3DA]/50 transition-colors cursor-pointer disabled:opacity-40"
           title="New Conversation"

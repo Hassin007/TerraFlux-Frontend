@@ -1,10 +1,6 @@
 // ── TerraFlux Environmental Colormaps & Spatial Raster Generator ────────────
 
-export interface ColorStop {
-  value: number;
-  color: string;
-  label?: string;
-}
+import type { ColorStop, MapColorScale } from '../types';
 
 export interface ColormapDefinition {
   name: string;
@@ -13,6 +9,11 @@ export interface ColormapDefinition {
   decimals: number;
   stops: ColorStop[];
 }
+
+export const formatClimateTooltipValue = new Intl.NumberFormat('en-US', {
+  maximumFractionDigits: 2,
+  useGrouping: false,
+}).format;
 
 export const SCIENTIFIC_COLORMAPS: Record<string, ColormapDefinition> = {
   temperature_2m_mean: {
@@ -309,11 +310,12 @@ export function getVariableColormap(
     const numStops = base.stops.length;
     const dynamicStops = base.stops.map((s, idx) => {
       const frac = idx / (numStops - 1);
-      const val = Math.round(customMin + frac * (customMax - customMin));
+      const val = idx === numStops - 1 ? customMax : customMin + frac * (customMax - customMin);
+      const label = formatClimateTooltipValue(val);
       return {
         value: val,
         color: s.color,
-        label: idx === numStops - 1 ? `${val}+` : `${val}`,
+        label: idx === numStops - 1 ? `${label}+` : label,
       };
     });
     return {
@@ -325,8 +327,42 @@ export function getVariableColormap(
   return base;
 }
 
-export function getColorForValue(val: number, variableKey: string): string {
-  const colormap = getVariableColormap(variableKey);
+export function getDisplayedColormap(
+  variable: string,
+  rainfallBounds?: { min: number; max: number } | null,
+  tileStops?: ColorStop[] | null,
+): ColormapDefinition {
+  const base = getVariableColormap(variable, rainfallBounds?.min, rainfallBounds?.max);
+  if (!tileStops?.length) return base;
+  return {
+    ...base,
+    stops: tileStops.map((stop) => ({ ...stop, label: stop.label ?? formatClimateTooltipValue(stop.value) })),
+  };
+}
+
+export function getColorScaleTicks(stops: ColorStop[]): ColorStop[] {
+  const first = stops[0];
+  const last = stops[stops.length - 1];
+  const range = last.value - first.value;
+  const ticks = [first];
+  for (const stop of stops.slice(1, -1)) {
+    const afterPrevious = (stop.value - ticks[ticks.length - 1].value) / range;
+    const beforeEnd = (last.value - stop.value) / range;
+    if (afterPrevious >= 0.15 && beforeEnd >= 0.14) ticks.push(stop);
+  }
+  return [...ticks, last];
+}
+
+export function getMapColorScale(colormap: ColormapDefinition): MapColorScale {
+  const ticks = new Set(getColorScaleTicks(colormap.stops));
+  return {
+    unit: colormap.unit,
+    stops: colormap.stops.map((stop) => ({ ...stop, show_tick: ticks.has(stop) })),
+  };
+}
+
+export function getColorForValue(val: number, variable: string | ColormapDefinition): string {
+  const colormap = typeof variable === 'string' ? getVariableColormap(variable) : variable;
   const stops = colormap.stops;
 
   if (val <= stops[0].value) return stops[0].color;
@@ -353,8 +389,8 @@ export function getNormalizedValue(val: number, variableKey: string): number {
   return (clamped - minVal) / (maxVal - minVal);
 }
 
-export function getRgbForValue(val: number, variableKey: string): [number, number, number] {
-  const hex = getColorForValue(val, variableKey);
+export function getRgbForValue(val: number, variable: string | ColormapDefinition): [number, number, number] {
+  const hex = getColorForValue(val, variable);
   return hexToRgb(hex);
 }
 
@@ -404,7 +440,7 @@ export interface RasterOverlayResult {
 
 export function buildPolygonClippedRaster(
   points: Array<{ lat: number; lon: number; value: number }>,
-  variableKey: string,
+  colormap: ColormapDefinition,
   boundaryGeoJson: any,
   resolution: number = 720,
   opacity: number = 0.85
@@ -523,7 +559,7 @@ export function buildPolygonClippedRaster(
       }
 
       const val = exactVal !== null ? exactVal : den > 0 ? num / den : mercPoints[0].val;
-      const [r, g, b] = getRgbForValue(val, variableKey);
+      const [r, g, b] = getRgbForValue(val, colormap);
 
       const idx = (py * gridW + px) * 4;
       data[idx] = r;

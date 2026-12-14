@@ -1,6 +1,5 @@
 import { create } from 'zustand';
-import { ClimateGridResult, ClimateSamplePoint, RegionCandidate, LayerMode, RainfallScaleMode } from '../types';
-import { generateClimateGrid } from '../utils/geoData';
+import { ClimateGridResult, ClimateSamplePoint, ColorStop, RegionCandidate, LayerMode, RainfallScaleMode } from '../types';
 import { fetchClimateGridData, fetchGeeTileUrl } from '../api/climateApi';
 import { useMapStore } from './useMapStore';
 
@@ -46,7 +45,7 @@ export function computeRainfallBounds(
   if (mode === 'auto' && points && points.length > 0) {
     const vals = points
       .map((p) => p.value)
-      .filter((v): v is number => typeof v === 'number' && !isNaN(v));
+      .filter(Number.isFinite);
     if (vals.length > 0) {
       let min = Math.floor(Math.min(...vals));
       let max = Math.ceil(Math.max(...vals));
@@ -90,8 +89,8 @@ interface ClimateState {
   showPointGrid: boolean;
   activeLayerMode: LayerMode;
   geeTileUrl: string | null;
+  geeTileColorStops: ColorStop[] | null;
   isTileLoading: boolean;
-  isUsingGeeTiles: boolean;
   gridResult: ClimateGridResult;
   hoveredPoint: ClimateSamplePoint | null;
   isLoadingClimate: boolean;
@@ -119,17 +118,26 @@ const emptyGridResult: ClimateGridResult = {
   start_date: defaultDates.start,
   end_date: defaultDates.end,
   points: [],
-  stats: {
-    mean: 0,
-    min: 0,
-    max: 0,
-    std: 0,
-    p10: 0,
-    p90: 0,
-    decadal_trend: 0,
-    baseline_diff: 0,
-  },
+  stats: null,
 };
+
+let samplingRequest: AbortController | undefined;
+let tileRequest: AbortController | undefined;
+
+function climateSelection(state: ClimateState, region: RegionCandidate) {
+  return {
+    region_name: region.short_name || region.display_name,
+    country_code: region.country_code_3 || region.country_code_2 || 'WLD',
+    admin_level: useMapStore.getState().adminLevel ?? region.admin_level_hint ?? 1,
+    osm_id: region.osm_id,
+    osm_type: region.osm_type,
+    parent_chain: region.parent_chain || [],
+    variable: state.selectedVariable,
+    start_date: state.startDate,
+    end_date: state.endDate,
+    aggregation_mode: state.aggregationMode,
+  };
+}
 
 export const useClimateStore = create<ClimateState>((set, get) => ({
   selectedVariable: 'temperature_2m_mean',
@@ -145,187 +153,166 @@ export const useClimateStore = create<ClimateState>((set, get) => ({
   showPointGrid: true,
   activeLayerMode: 'none',
   geeTileUrl: null,
+  geeTileColorStops: null,
   isTileLoading: false,
-  isUsingGeeTiles: true,
   gridResult: emptyGridResult,
   hoveredPoint: null,
   isLoadingClimate: false,
   climateError: null,
 
-  setSelectedVariable: (variable) => set({ selectedVariable: variable }),
-  setAggregationMode: (mode) => set({ aggregationMode: mode }),
+  setSelectedVariable: (variable) => {
+    if (get().selectedVariable !== variable) get().resetGrid();
+    set({ selectedVariable: variable });
+  },
+  setAggregationMode: (mode) => {
+    if (get().aggregationMode !== mode) get().resetGrid();
+    set({ aggregationMode: mode });
+  },
   setRainfallScaleMode: (mode) => set({ rainfallScaleMode: mode }),
   setRainfallCustomRange: (min, max) =>
     set({ rainfallCustomMin: min, rainfallCustomMax: max }),
 
-  setDateRange: (start, end) => set({ startDate: start, endDate: end }),
-  setGridSize: (size) => set({ gridSize: size }),
+  setDateRange: (start, end) => {
+    if (get().startDate !== start || get().endDate !== end) get().resetGrid();
+    set({ startDate: start, endDate: end });
+  },
+  setGridSize: (size) => {
+    if (get().gridSize !== size) get().resetGrid();
+    set({ gridSize: size });
+  },
   setShowRasterLayer: (show) => set({ showRasterLayer: show }),
   setShowPointGrid: (show) => set({ showPointGrid: show }),
   setHoveredPoint: (pt) => set({ hoveredPoint: pt }),
 
-  resetGrid: () =>
+  resetGrid: () => {
+    samplingRequest?.abort();
+    tileRequest?.abort();
     set({
       gridResult: emptyGridResult,
       geeTileUrl: null,
+      geeTileColorStops: null,
       activeLayerMode: 'none',
       isTileLoading: false,
+      isLoadingClimate: false,
       climateError: null,
       appliedRainfallBounds: null,
-    }),
+      hoveredPoint: null,
+    });
+  },
 
   applyRainfallScale: async () => {
-    const s = get();
-    const mapState = useMapStore.getState();
-    const targetRegion = mapState.selectedRegion || mapState.activeRegion;
-    if (!targetRegion) return;
+    const state = get();
+    const { selectedRegion, activeRegion } = useMapStore.getState();
+    const region = selectedRegion || activeRegion;
+    if (!region || state.selectedVariable !== 'precipitation_sum') return;
 
-    const regionName = targetRegion.short_name || targetRegion.display_name;
     const bounds = computeRainfallBounds(
-      s.rainfallScaleMode,
-      s.rainfallCustomMin,
-      s.rainfallCustomMax,
-      s.startDate,
-      s.endDate,
-      s.gridResult.points
+      state.rainfallScaleMode,
+      state.rainfallCustomMin,
+      state.rainfallCustomMax,
+      state.startDate,
+      state.endDate,
+      state.gridResult.points,
     );
 
-    set({ appliedRainfallBounds: bounds, isTileLoading: true });
-
+    tileRequest?.abort();
+    const controller = new AbortController();
+    tileRequest = controller;
+    set({ isTileLoading: true });
     try {
-      const tileRes = await fetchGeeTileUrl({
-        region_name: regionName,
-        country_code: targetRegion.country_code_3 || targetRegion.country_code_2 || 'WLD',
-        admin_level: mapState.adminLevel ?? targetRegion.admin_level_hint ?? 1,
-        osm_id: targetRegion.osm_id,
-        osm_type: targetRegion.osm_type,
-        parent_chain: targetRegion.parent_chain || [],
-        variable: s.selectedVariable,
-        start_date: s.startDate,
-        end_date: s.endDate,
-        aggregation_mode: s.aggregationMode,
+      const tile = await fetchGeeTileUrl({
+        ...climateSelection(state, region),
         vis_min: bounds.min,
         vis_max: bounds.max,
-      });
+      }, controller.signal);
 
-      if (tileRes.status === 'ok' && tileRes.tile_url) {
+      if (!controller.signal.aborted && tile.status === 'ok' && tile.tile_url) {
         set({
-          geeTileUrl: tileRes.tile_url,
-          activeLayerMode: 'gee_tiles',
-          isUsingGeeTiles: true,
-          isTileLoading: false,
+          geeTileUrl: tile.tile_url, geeTileColorStops: tile.color_stops ?? null,
+          activeLayerMode: 'gee_tiles', appliedRainfallBounds: bounds,
         });
-      } else {
-        set({ isTileLoading: false });
       }
-    } catch (err) {
-      console.warn('[climate] Failed to apply custom rainfall scale to GEE tiles:', err);
-      set({ isTileLoading: false });
+    } catch (error) {
+      if (!controller.signal.aborted) console.warn('[climate] Rainfall tile update failed:', error);
+    } finally {
+      if (!controller.signal.aborted) {
+        set((current) => ({
+          isTileLoading: false,
+          ...(current.geeTileUrl ? {} : { appliedRainfallBounds: bounds }),
+        }));
+      }
     }
   },
 
   executeSampling: async (targetCandidate) => {
-    const s = get();
-    const mapState = useMapStore.getState();
-    const targetRegion = targetCandidate || mapState.selectedRegion || mapState.activeRegion;
-    if (!targetRegion) return;
+    const state = get();
+    const { selectedRegion, activeRegion } = useMapStore.getState();
+    const region = targetCandidate || selectedRegion || activeRegion;
+    if (!region) return;
 
-    const regionName = targetRegion.short_name || targetRegion.display_name;
+    get().resetGrid();
+    const sampleController = new AbortController();
+    const tileController = new AbortController();
+    samplingRequest = sampleController;
+    tileRequest = tileController;
 
-    // Determine initial visual bounds for precipitation
-    let visMin: number | undefined = undefined;
-    let visMax: number | undefined = undefined;
-    let computedBounds = s.appliedRainfallBounds;
-
-    if (s.selectedVariable === 'precipitation_sum') {
-      computedBounds = computeRainfallBounds(
-        s.rainfallScaleMode,
-        s.rainfallCustomMin,
-        s.rainfallCustomMax,
-        s.startDate,
-        s.endDate,
-        s.gridResult.points
-      );
-      visMin = computedBounds.min;
-      visMax = computedBounds.max;
-    }
+    const selection = climateSelection(state, region);
+    const rainfall = selection.variable === 'precipitation_sum';
+    const bounds = rainfall ? computeRainfallBounds(
+      state.rainfallScaleMode,
+      state.rainfallCustomMin,
+      state.rainfallCustomMax,
+      selection.start_date,
+      selection.end_date,
+    ) : null;
 
     set({
+      gridResult: {
+        ...emptyGridResult,
+        region_name: selection.region_name,
+        variable: selection.variable,
+        aggregation_mode: selection.aggregation_mode,
+        start_date: selection.start_date,
+        end_date: selection.end_date,
+        variable_name: VARIABLE_NAMES[selection.variable] || selection.variable,
+      },
       isLoadingClimate: true,
       isTileLoading: true,
-      climateError: null,
-      appliedRainfallBounds: computedBounds,
+      appliedRainfallBounds: bounds,
     });
 
-    // ── 1. Fast Path: Immediately fetch GEE dynamic tile URL for instant MapLibre GPU rendering (<500ms)
-    const tilePromise = fetchGeeTileUrl({
-      region_name: regionName,
-      country_code: targetRegion.country_code_3 || targetRegion.country_code_2 || 'WLD',
-      admin_level: mapState.adminLevel ?? targetRegion.admin_level_hint ?? 1,
-      osm_id: targetRegion.osm_id,
-      osm_type: targetRegion.osm_type,
-      parent_chain: targetRegion.parent_chain || [],
-      variable: s.selectedVariable,
-      start_date: s.startDate,
-      end_date: s.endDate,
-      aggregation_mode: s.aggregationMode,
-      vis_min: visMin,
-      vis_max: visMax,
-    })
-      .then((tileRes) => {
-        if (tileRes.status === 'ok' && tileRes.tile_url) {
+    const loadTiles = async () => {
+      try {
+        const tile = await fetchGeeTileUrl({
+          ...selection,
+          vis_min: bounds?.min,
+          vis_max: bounds?.max,
+        }, tileController.signal);
+
+        if (!tileController.signal.aborted && tile.status === 'ok' && tile.tile_url) {
           set({
-            geeTileUrl: tileRes.tile_url,
-            activeLayerMode: 'gee_tiles',
-            isUsingGeeTiles: true,
-            isTileLoading: false,
+            geeTileUrl: tile.tile_url, geeTileColorStops: tile.color_stops ?? null,
+            activeLayerMode: 'gee_tiles', appliedRainfallBounds: bounds,
           });
-          return true;
         }
-        return false;
-      })
-      .catch((err) => {
-        console.info('[useClimateStore] GEE dynamic tiles unavailable, falling back to Canvas mode:', err);
-        set({
-          geeTileUrl: null,
-          activeLayerMode: 'canvas_sampling',
-          isUsingGeeTiles: false,
-          isTileLoading: false,
-        });
-        return false;
-      });
+      } catch (error) {
+        if (!tileController.signal.aborted) console.info('[climate] Earth Engine tiles unavailable:', error);
+      } finally {
+        if (!tileController.signal.aborted) set({ isTileLoading: false });
+      }
+    };
 
-    // ── 2. Telemetry Path: Fetch numeric statistics and station points
-    try {
-      const response = await fetchClimateGridData({
-        region_name: regionName,
-        country_code: targetRegion.country_code_3 || targetRegion.country_code_2 || 'WLD',
-        admin_level: mapState.adminLevel ?? targetRegion.admin_level_hint ?? 1,
-        osm_id: targetRegion.osm_id,
-        osm_type: targetRegion.osm_type,
-        parent_chain: targetRegion.parent_chain || [],
-        clip: true,
-        variable: s.selectedVariable,
-        start_date: s.startDate,
-        end_date: s.endDate,
-        grid_size: s.gridSize,
-        aggregation_mode: s.aggregationMode,
-      });
+    const loadSamples = async () => {
+      try {
+        const response = await fetchClimateGridData({
+          ...selection,
+          clip: true,
+          grid_size: state.gridSize,
+        }, sampleController.signal);
 
-      await tilePromise;
-
-      if (response.status === 'ok' && response.points) {
-        // If rainfall in auto mode, update computed bounds with the newly received points
-        let updatedRainfallBounds = computedBounds;
-        if (s.selectedVariable === 'precipitation_sum' && s.rainfallScaleMode === 'auto') {
-          updatedRainfallBounds = computeRainfallBounds(
-            'auto',
-            s.rainfallCustomMin,
-            s.rainfallCustomMax,
-            s.startDate,
-            s.endDate,
-            response.points
-          );
+        if (sampleController.signal.aborted) return;
+        if (response.status !== 'ok' || !response.points?.length || !response.stats) {
+          throw new Error('No usable climate samples for this selection.');
         }
 
         set((current) => ({
@@ -334,37 +321,39 @@ export const useClimateStore = create<ClimateState>((set, get) => ({
             region_name: response.region_name,
             variable: response.variable,
             variable_name: VARIABLE_NAMES[response.variable] || response.variable,
-            aggregation_mode: response.aggregation_mode || current.aggregationMode,
+            aggregation_mode: response.aggregation_mode || selection.aggregation_mode,
             start_date: response.start_date,
             end_date: response.end_date,
             points: response.points,
             stats: response.stats,
             notice: response.notice,
           },
-          appliedRainfallBounds: updatedRainfallBounds,
+          appliedRainfallBounds: rainfall && !current.geeTileUrl ? computeRainfallBounds(
+            current.rainfallScaleMode,
+            current.rainfallCustomMin,
+            current.rainfallCustomMax,
+            selection.start_date,
+            selection.end_date,
+            response.points,
+          ) : current.appliedRainfallBounds,
           activeLayerMode: current.geeTileUrl ? 'gee_tiles' : 'canvas_sampling',
-          isLoadingClimate: false,
-          climateError: null,
         }));
-        return;
+      } catch (error) {
+        if (!sampleController.signal.aborted) {
+          console.warn('[climate] Climate sampling failed:', error);
+          set({ climateError: 'Climate points and summary statistics are unavailable.' });
+        }
+      } finally {
+        if (!sampleController.signal.aborted) set({ isLoadingClimate: false });
       }
-    } catch (err: any) {
-      console.warn('[climate] Backend climate sampling fallback:', err);
-      const fallbackResult = generateClimateGrid(
-        regionName,
-        s.selectedVariable,
-        s.gridSize,
-        s.startDate,
-        s.endDate
-      );
-      set({
-        gridResult: fallbackResult,
-        activeLayerMode: 'canvas_sampling',
-        isUsingGeeTiles: false,
-        isLoadingClimate: false,
-        isTileLoading: false,
-        climateError: err?.message || 'Using local climate estimate',
-      });
-    }
+    };
+
+    await Promise.all([loadTiles(), loadSamples()]);
   },
 }));
+
+useMapStore.subscribe((current, previous) => {
+  if (current.selectedRegion !== previous.selectedRegion || current.adminLevel !== previous.adminLevel) {
+    useClimateStore.getState().resetGrid();
+  }
+});
